@@ -1,4 +1,5 @@
 """Where the dashboard gets its data: SQLite for history, the gateway's /status for the live state."""
+import os
 import sqlite3
 from datetime import datetime
 
@@ -11,6 +12,11 @@ from detection import rules
 CFG = settings.load()
 GATEWAY = f"http://127.0.0.1:{CFG['gateway']['port']}"
 TZ = datetime.now().astimezone().tzinfo
+
+
+def _headers():
+    token = os.environ.get("GRID_SENTINEL_API_TOKEN", "").strip()
+    return {"X-GridSentinel-Token": token} if token else {}
 
 
 def _read(sql, args=()):
@@ -30,7 +36,9 @@ def _local(ts):
 
 def status():
     try:
-        return requests.get(f"{GATEWAY}/status", timeout=1.5).json()
+        response = requests.get(f"{GATEWAY}/status", headers=_headers(), timeout=1.5)
+        response.raise_for_status()
+        return response.json()
     except (requests.RequestException, ValueError):
         return None
 
@@ -67,7 +75,7 @@ def baseline():
 
 def send(path, payload=None):
     try:
-        r = requests.post(f"{GATEWAY}{path}", json=payload or {}, timeout=2)
-        return r.ok, (r.json() if r.ok else r.text)
+        response = requests.post(f"{GATEWAY}{path}", json=payload or {}, headers=_headers(), timeout=2)
+        return response.ok, (response.json() if response.ok else response.text)
     except requests.RequestException as err:
         return False, str(err)
