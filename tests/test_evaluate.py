@@ -17,7 +17,7 @@ def test_grouped_split_keeps_runs_separate_and_preserves_each_class():
     assert set(y[test]) == {"normal", "cyber_anomaly"}
 
 
-def test_grouped_split_rejects_labels_from_only_one_run():
+def test_grouped_split_rejects_too_few_independent_runs():
     y = np.array(["normal"] * 4 + ["cyber_anomaly"] * 4)
     groups = np.array([1] * 4 + [2] * 4)
 
@@ -25,9 +25,10 @@ def test_grouped_split_rejects_labels_from_only_one_run():
         grouped_split(y, groups)
 
 
-def test_grouped_split_rejects_insufficient_runs_per_label():
-    y = np.array(["normal"] * 4 + ["cyber_anomaly"] * 4 + ["cyber_anomaly"] * 4)
-    groups = np.array([1] * 4 + [2] * 4 + [3] * 4)
+def test_grouped_split_rejects_labels_from_only_one_run():
+    # Four runs exist overall, but only one independent normal run.
+    y = np.array(["normal"] * 4 + ["cyber_anomaly"] * 12)
+    groups = np.array([1] * 4 + [2] * 4 + [3] * 4 + [4] * 4)
 
     with pytest.raises(ValueError, match="two independent experiment runs"):
         grouped_split(y, groups)
