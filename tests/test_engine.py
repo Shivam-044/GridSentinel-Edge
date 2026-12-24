@@ -125,6 +125,7 @@ def test_node_that_never_reports_is_counted_as_lost():
                     "current_a": 0.4 + 0.001 * (st["seq"] % 3), "power_w": 4.8, "vsense_v": 12.0}, st["t"])
         if st["seq"] % 2 == 0:
             eng.tick(st["t"])
+    assert label(eng) == "comm_interruption"
 
 
 def test_out_of_order_packet_does_not_roll_back_sequence_reference():
