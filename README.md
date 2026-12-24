@@ -5,6 +5,7 @@
 ### AI-Assisted Cyberattack Detection for a Smart-Grid IoT Testbed
 
 <p>
+  <img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions tests" />
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/FastAPI-Gateway-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit" />
@@ -158,8 +159,8 @@ GridSentinel-Edge/
 │   ├── WIRING.md                # Wiring and pin reference
 │   └── images/                  # Architecture and wiring diagrams
 ├── firmware/
-│   ├── node_a/                  # Feeder monitoring firmware
-│   ├── node_b/                  # Branch, relay, buzzer and OLED firmware
+│   ├── node_a/                  # Feeder firmware + secrets.example.h template
+│   ├── node_b/                  # Branch/relay firmware + secrets.example.h template
 │   └── tools/                   # I2C scanner and INA226 diagnostics
 ├── gateway/
 │   ├── main.py                  # FastAPI routes and application setup
@@ -191,7 +192,7 @@ GridSentinel-Edge/
 ### 2. Clone the repository
 
 ```bash
-git clone https://github.com/<your-username>/GridSentinel-Edge.git
+git clone https://github.com/Shivam-044/GridSentinel-Edge.git
 cd GridSentinel-Edge
 ```
 
@@ -223,7 +224,31 @@ For tests, install the development dependency:
 pip install -r requirements-dev.txt
 ```
 
-### 4. Start the gateway
+### 4. Configure the gateway API token
+
+The gateway protects telemetry, status, experiment, and actuator-command routes with a pre-shared API token. Generate one token of at least 32 characters:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Keep the generated value private. Set the same token in each terminal before starting the gateway, dashboard, or simulator.
+
+**Windows PowerShell**
+```powershell
+$env:GRID_SENTINEL_API_TOKEN = "paste-the-generated-token-here"
+```
+
+**Linux / macOS**
+```bash
+export GRID_SENTINEL_API_TOKEN="paste-the-generated-token-here"
+```
+
+The token must also be copied into the local `secrets.h` file for both ESP32 nodes. Do not commit the token or share it in screenshots.
+
+> **Network security:** The gateway uses HTTP on the local test network, so the token is not encrypted in transit. Use this only on a trusted, WPA2/WPA3-protected LAN. Do not port-forward the gateway or expose it to the public internet. Use HTTPS before enabling access across an untrusted network.
+
+### 5. Start the gateway
 
 From the repository root, run:
 
@@ -240,7 +265,7 @@ http://127.0.0.1:8000/health
 Expected response:
 
 ```json
-{"ok": true}
+{"ok": true, "auth_configured": true}
 ```
 
 Interactive API documentation is available at:
@@ -249,7 +274,7 @@ Interactive API documentation is available at:
 http://127.0.0.1:8000/docs
 ```
 
-### 5. Start the dashboard
+### 6. Start the dashboard
 
 Open a **second terminal**, activate the same virtual environment, move to the repository root, and run:
 
@@ -295,10 +320,11 @@ In Arduino IDE:
 
 For **both** `firmware/node_a/` and `firmware/node_b/`:
 
-1. Copy `secrets.example.h` to a new file named `secrets.h` in the same folder.
+1. In each folder, copy `secrets.example.h` to `secrets.h`.
 2. Set `WIFI_SSID` and `WIFI_PASSWORD`.
 3. Set `GATEWAY_URL` to the laptop's LAN IP address and port `8000`, for example `http://192.168.1.50:8000`.
-4. Keep `secrets.h` local. It is intentionally excluded from Git.
+4. Set `API_TOKEN` to the exact same value as `GRID_SENTINEL_API_TOKEN` on the gateway laptop.
+5. Keep `secrets.h` local. It is intentionally excluded from Git.
 
 Find the laptop's local IPv4 address on Windows with:
 
@@ -444,7 +470,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests cover decision-state behaviour, rule checks, scenario injection, gateway-engine processing, and the single-meter feature path. They are software tests; they do not validate the ESP32 wiring, sensor calibration, radio reliability, or electrical safety of a physical build.
+The tests cover API token enforcement, decision-state behaviour, rule checks, scenario injection, gateway-engine processing, and the single-meter feature path. They are software tests; they do not validate the ESP32 wiring, sensor calibration, radio reliability, or electrical safety of a physical build.
 
 ## Troubleshooting
 
