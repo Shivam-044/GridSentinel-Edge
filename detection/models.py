@@ -1,5 +1,7 @@
-"""Isolation Forest (trained on normal windows) and Random Forest (trained on labelled runs)."""
+"""Isolation Forest (normal windows) and Random Forest (labelled experiment runs)."""
 from pathlib import Path
+
+import numpy as np
 
 from . import features
 
@@ -9,7 +11,7 @@ ISO, RF = "isolation_forest.joblib", "random_forest.joblib"
 def _load(path):
     if not path.exists():
         return None
-    import joblib   # only needed once models exist
+    import joblib  # only needed once model files exist
     return joblib.load(path)
 
 
@@ -39,15 +41,43 @@ class Models:
 
 
 def fit(X, y, folder, seed=7):
-    """X is a 2-D array of feature vectors, y the matching labels."""
+    """Fit only models supported by the supplied data and remove stale model files.
+
+    Isolation Forest requires at least 20 normal windows. Random Forest requires
+    at least two labels. A model from an older dataset is removed when the current
+    data no longer meets that model's minimum requirements.
+    """
     import joblib
     from sklearn.ensemble import IsolationForest, RandomForestClassifier
+
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y)
+    if X.ndim != 2 or len(X) == 0 or len(X) != len(y):
+        raise ValueError("X must be a non-empty 2-D matrix with one label per row")
+    if not np.isfinite(X).all():
+        raise ValueError("X contains NaN or infinite feature values")
+
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    normal = X[[label == "normal" for label in y]]
+    iso_path, rf_path = folder / ISO, folder / RF
+    normal = X[y == "normal"]
+    iso = None
+    rf = None
+
     if len(normal) >= 20:
         iso = IsolationForest(n_estimators=200, contamination="auto", random_state=seed).fit(normal)
-        joblib.dump(iso, folder / ISO)
-    rf = RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=seed).fit(X, y)
-    joblib.dump(rf, folder / RF)
-    return rf
+        joblib.dump(iso, iso_path)
+    else:
+        iso_path.unlink(missing_ok=True)
+
+    if len(np.unique(y)) >= 2:
+        rf = RandomForestClassifier(
+            n_estimators=300,
+            class_weight="balanced",
+            random_state=seed,
+        ).fit(X, y)
+        joblib.dump(rf, rf_path)
+    else:
+        rf_path.unlink(missing_ok=True)
+
+    return {"isolation_forest": iso is not None, "random_forest": rf is not None}

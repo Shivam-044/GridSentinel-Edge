@@ -1,4 +1,4 @@
-"""Builds labelled windows from finished experiments, for training and evaluation."""
+"""Build labelled feature windows with the same sensor mode used by live detection."""
 import sqlite3
 
 import numpy as np
@@ -20,26 +20,59 @@ def _rows(df):
     } for r in df.to_dict("records")]
 
 
-def build(db_path, cfg, base_current=None):
-    """Returns feature vectors X, labels y and the experiment id of every window."""
-    con = sqlite3.connect(str(db_path))
-    exps = pd.read_sql_query("select * from experiments where ended is not null order by id", con)
-    w = cfg["gateway"]["window_s"]
+def build(db_path, cfg, baseline=None):
+    """Return feature vectors, scenario labels, and experiment IDs for each window.
+
+    The complete baseline is accepted because single-meter mode needs both the
+    lamp-1 base current and the learned lamp-2 current. Passing only the base
+    current would silently produce runtime/training feature mismatch.
+    """
+    if baseline is None:
+        baseline = {}
+    elif isinstance(baseline, (int, float)):
+        # Keep compatibility with callers that previously supplied base_current_a.
+        baseline = {"base_current_a": float(baseline)}
+    elif not isinstance(baseline, dict):
+        raise TypeError("baseline must be a dictionary, a number, or None")
+
+    base_current = baseline.get("base_current_a")
+    lamp2_current = baseline.get("lamp2_current_a")
+    single_meter = not cfg.get("sensing", {}).get("branch_meter", True)
+    window_s = cfg["gateway"]["window_s"]
+
     X, y, groups = [], [], []
-    for e in exps.itertuples():
-        tel = pd.read_sql_query("select * from telemetry where experiment_id = ? order by arrival_ts",
-                                con, params=(int(e.id),))
-        if tel.empty or (tel.fw == "simulator").any():
-            continue                       # simulated data never goes into training
-        a, b = (_rows(tel[tel.node_id == n]) for n in ("A", "B"))
-        label = decision.SCENARIO_LABEL[e.scenario]
-        t = tel.arrival_ts.min() + w
-        while t <= e.ended:
-            ra = [r for r in a if t - w < r["ts"] <= t]
-            rb = [r for r in b if t - w < r["ts"] <= t]
-            X.append(features.vector(features.window(ra, rb, base_current)))
-            y.append(label)
-            groups.append(int(e.id))
-            t += STEP_S
-    con.close()
-    return np.array(X), np.array(y), np.array(groups)
+    con = sqlite3.connect(str(db_path))
+    try:
+        exps = pd.read_sql_query(
+            "select * from experiments where ended is not null order by id", con
+        )
+        for e in exps.itertuples():
+            tel = pd.read_sql_query(
+                "select * from telemetry where experiment_id = ? order by arrival_ts",
+                con,
+                params=(int(e.id),),
+            )
+            if tel.empty or (tel.fw == "simulator").any():
+                continue  # synthetic simulator records never enter physical-testbed training
+
+            a, b = (_rows(tel[tel.node_id == n]) for n in ("A", "B"))
+            label = decision.SCENARIO_LABEL[e.scenario]
+            t = tel.arrival_ts.min() + window_s
+            while t <= e.ended:
+                ra = [r for r in a if t - window_s < r["ts"] <= t]
+                rb = [r for r in b if t - window_s < r["ts"] <= t]
+                sample = features.window(
+                    ra,
+                    rb,
+                    base_current,
+                    lamp2_current,
+                    single_meter=single_meter,
+                )
+                X.append(features.vector(sample))
+                y.append(label)
+                groups.append(int(e.id))
+                t += STEP_S
+    finally:
+        con.close()
+
+    return np.asarray(X, dtype=float), np.asarray(y), np.asarray(groups, dtype=int)

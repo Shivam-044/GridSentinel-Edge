@@ -39,6 +39,7 @@ bool post(const String &path, const String &body) {
   HTTPClient http;
   http.begin(String(GATEWAY_URL) + path);
   http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-GridSentinel-Token", API_TOKEN);
   http.setTimeout(1500);
   int code = http.POST(body);
   http.end();
@@ -73,6 +74,7 @@ void pollCommand() {
 
   HTTPClient http;
   http.begin(String(GATEWAY_URL) + "/command/" + NODE_ID);
+  http.addHeader("X-GridSentinel-Token", API_TOKEN);
   http.setTimeout(1000);
   if (http.GET() == 200) {
     JsonDocument d;

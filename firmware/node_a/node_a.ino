@@ -23,6 +23,7 @@ bool post(const String &body) {
   HTTPClient http;
   http.begin(String(GATEWAY_URL) + "/telemetry");
   http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-GridSentinel-Token", API_TOKEN);
   http.setTimeout(1500);
   int code = http.POST(body);
   http.end();

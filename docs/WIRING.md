@@ -1,6 +1,6 @@
 # Wiring notes
 
-Quick reference for the build. The 3D guide has the step-by-step version.
+Quick reference for the build. The repository defaults to one INA226 on Node A; the Node B branch INA226 is optional. The 3D guide has the step-by-step version.
 
 ![power path](images/power_path.png)
 
@@ -9,7 +9,7 @@ Quick reference for the build. The 3D guide has the step-by-step version.
 | Colour | Use |
 |---|---|
 | Red 22 AWG | main +12 V: adapter, fuse, switch, INA226-A, hub, lamp 1, LM2596 input |
-| Yellow 22 AWG | relay branch +12 V: hub, INA226-B, relay COM, relay NO, lamp 2 |
+| Yellow 22 AWG | relay branch +12 V: hub, optional INA226-B, relay COM, relay NO, lamp 2 |
 | Black 22 AWG | every power ground, into the GND hub |
 | Jumpers | 3.3 V logic and signals on the breadboards |
 
@@ -17,15 +17,15 @@ Quick reference for the build. The 3D guide has the step-by-step version.
 
 | Pin | Node A | Node B |
 |---|---|---|
-| 3V3 | INA226-A VCC | INA226-B VCC, OLED VDD, buzzer VCC |
-| GND | INA226-A GND, voltage sensor − | INA226-B GND, OLED GND, buzzer GND, relay GND |
+| 3V3 | INA226-A VCC | OLED VDD, buzzer VCC; optional INA226-B VCC |
+| GND | INA226-A GND, voltage sensor − | OLED GND, buzzer GND, relay GND; optional INA226-B GND |
 | GPIO21 | SDA | SDA |
 | GPIO22 | SCL | SCL |
 | GPIO34 | voltage sensor S | |
 | GPIO26 | | relay IN |
 | GPIO27 | | buzzer I/O |
 
-I2C addresses: INA226 0x40 on each node, OLED 0x3C on Node B. The OLED pin marked SCK is the I2C clock.
+I2C addresses: INA226-A 0x40 on Node A; optional INA226-B 0x40 on Node B; OLED 0x3C on Node B. The OLED pin marked SCK is the I2C clock. Keep `branch_meter` in `config.toml` and `HAS_INA` in Node B firmware aligned.
 
 ## Hubs
 
@@ -37,7 +37,7 @@ multimeter that every terminal beeps to every other one. At most two wires under
 |---|---|
 | 1 | from INA226-A IN−, and the voltage sensor VCC |
 | 2 | lamp 1 + |
-| 3 | INA226-B IN+ (yellow) |
+| 3 | optional INA226-B IN+ (yellow); bypass this sensor if using single-meter mode |
 | 4 | LM2596 IN+ |
 
 | GND hub | |

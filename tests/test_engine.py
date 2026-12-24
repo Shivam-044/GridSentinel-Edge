@@ -1,11 +1,16 @@
 """End to end through the gateway core, with a clock we control."""
+import copy
+import json
 from types import SimpleNamespace
 
 from gateway import settings
 from gateway.db import Store
 from gateway.engine import Engine
 
-CFG = settings.load()
+# These tests send measurements from both INA226 sensors. Do not inherit the
+# project's one-meter hardware default, or the cross-meter detector is bypassed.
+CFG = copy.deepcopy(settings.load())
+CFG["sensing"]["branch_meter"] = True
 LAMP = 0.417
 
 
@@ -22,7 +27,7 @@ def run(eng, st, seconds):
         st["seq"] += 1
         ib = LAMP if (st["relay"] and st["lamp2"]) else 0.0
         common = {"seq": st["seq"], "uptime_ms": int(st["seq"] * 500), "bus_v": 12.0 + 0.002 * (st["seq"] % 5)}
-        eng.ingest({"node_id": "A", "current_a": min(ib + LAMP + 0.001 * (st["seq"] % 4), 0.8192), "power_w": 5.0,   # the INA226 clips at 0.8192 A
+        eng.ingest({"node_id": "A", "current_a": min(ib + LAMP + 0.001 * (st["seq"] % 4), 0.8192), "power_w": 5.0,
                     "vsense_v": 12.0, **common}, st["t"])
         eng.ingest({"node_id": "B", "current_a": ib + 0.001 * (st["seq"] % 3), "power_w": 4.0,
                     "relay_on": st["relay"], **common}, st["t"])
@@ -106,7 +111,6 @@ def test_original_message_is_kept_next_to_the_injected_one():
     eng.start_experiment("t", "fdi", "A", "current_a", {"factor": 0.5}, st["t"])
     run(eng, st, 3)
     row = eng.store.query("select current_a, raw from telemetry where injected = 1 and node_id = 'A' limit 1")[0]
-    import json
     assert json.loads(row["raw"])["current_a"] > row["current_a"] * 1.5
     clean = eng.store.query("select raw from telemetry where injected = 0 limit 1")[0]
     assert clean["raw"] is None
@@ -122,3 +126,41 @@ def test_node_that_never_reports_is_counted_as_lost():
         if st["seq"] % 2 == 0:
             eng.tick(st["t"])
     assert label(eng) == "comm_interruption"
+
+
+def test_out_of_order_packet_does_not_roll_back_sequence_reference():
+    eng, _ = make()
+    base = {
+        "node_id": "A",
+        "uptime_ms": 5000,
+        "bus_v": 12.0,
+        "current_a": 0.4,
+        "power_w": 4.8,
+        "vsense_v": 12.0,
+        "fw": "test",
+    }
+    eng.ingest({**base, "seq": 10}, now=1000.0)
+    eng.ingest({**base, "seq": 8, "uptime_ms": 4000}, now=1000.5)
+    assert eng.rows["A"][-1]["seq_flag"] == "repeat"
+    assert eng.last["A"]["seq"] == 10
+
+    eng.ingest({**base, "seq": 11, "uptime_ms": 5500}, now=1001.0)
+    assert eng.rows["A"][-1]["seq_flag"] is None
+    assert eng.last["A"]["seq"] == 11
+
+
+def test_reboot_starts_a_new_sequence_reference_epoch():
+    eng, _ = make()
+    base = {
+        "node_id": "A",
+        "bus_v": 12.0,
+        "current_a": 0.4,
+        "power_w": 4.8,
+        "vsense_v": 12.0,
+        "fw": "test",
+    }
+    eng.ingest({**base, "seq": 100, "uptime_ms": 50000}, now=1000.0)
+    eng.ingest({**base, "seq": 1, "uptime_ms": 100}, now=1000.5)
+
+    assert eng.rows["A"][-1]["seq_flag"] is None
+    assert eng.last["A"]["seq"] == 1
