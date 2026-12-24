@@ -1,6 +1,8 @@
 """Dataset generation must match the live detector's configured sensor mode."""
 import copy
 
+import pytest
+
 from detection import dataset, features
 from gateway import settings
 from gateway.db import Store
@@ -75,5 +77,5 @@ def test_dual_meter_dataset_uses_cross_meter_residual(tmp_path):
 
     X, _, _ = dataset.build(db_path, cfg, BASELINE)
 
-    assert X[0, features.FEATURE_NAMES.index("resid")] == 0.4
-    assert X[0, features.FEATURE_NAMES.index("vab")] == 12.0
+    assert X[0, features.FEATURE_NAMES.index("resid")] == pytest.approx(0.4)
+    assert X[0, features.FEATURE_NAMES.index("vab")] == pytest.approx(12.0)
