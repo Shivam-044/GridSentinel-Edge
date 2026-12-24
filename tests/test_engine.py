@@ -1,11 +1,16 @@
 """End to end through the gateway core, with a clock we control."""
+import copy
+import json
 from types import SimpleNamespace
 
 from gateway import settings
 from gateway.db import Store
 from gateway.engine import Engine
 
-CFG = settings.load()
+# These tests send measurements from both INA226 sensors. Do not inherit the
+# project's one-meter hardware default, or the cross-meter detector is bypassed.
+CFG = copy.deepcopy(settings.load())
+CFG["sensing"]["branch_meter"] = True
 LAMP = 0.417
 
 
@@ -22,7 +27,7 @@ def run(eng, st, seconds):
         st["seq"] += 1
         ib = LAMP if (st["relay"] and st["lamp2"]) else 0.0
         common = {"seq": st["seq"], "uptime_ms": int(st["seq"] * 500), "bus_v": 12.0 + 0.002 * (st["seq"] % 5)}
-        eng.ingest({"node_id": "A", "current_a": min(ib + LAMP + 0.001 * (st["seq"] % 4), 0.8192), "power_w": 5.0,   # the INA226 clips at 0.8192 A
+        eng.ingest({"node_id": "A", "current_a": min(ib + LAMP + 0.001 * (st["seq"] % 4), 0.8192), "power_w": 5.0,
                     "vsense_v": 12.0, **common}, st["t"])
         eng.ingest({"node_id": "B", "current_a": ib + 0.001 * (st["seq"] % 3), "power_w": 4.0,
                     "relay_on": st["relay"], **common}, st["t"])
@@ -106,7 +111,6 @@ def test_original_message_is_kept_next_to_the_injected_one():
     eng.start_experiment("t", "fdi", "A", "current_a", {"factor": 0.5}, st["t"])
     run(eng, st, 3)
     row = eng.store.query("select current_a, raw from telemetry where injected = 1 and node_id = 'A' limit 1")[0]
-    import json
     assert json.loads(row["raw"])["current_a"] > row["current_a"] * 1.5
     clean = eng.store.query("select raw from telemetry where injected = 0 limit 1")[0]
     assert clean["raw"] is None
