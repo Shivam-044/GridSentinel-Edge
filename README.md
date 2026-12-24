@@ -103,7 +103,7 @@ The model layer is optional. The gateway can run with rule checks before any mod
 - **Random Forest:** Trained on labelled experiment windows to estimate the scenario label.
 - **Decision integration:** In the current gateway implementation, a Random Forest label is used as an override only when the rule-based decision is `normal` and the model probability meets `model_min_proba` in `config.toml`. The Isolation Forest score is exposed as model output; it does not independently replace the rule classifier.
 
-Do not publish accuracy claims without running `detection.evaluate` on representative runs that were not used for training. The evaluation split groups windows by experiment ID to reduce leakage between neighbouring windows from the same run.
+Do not publish accuracy claims without running `detection.evaluate` on representative runs that were not used for training. Evaluation uses a stratified group split by experiment ID, so windows from one experiment cannot appear in both folds. It requires at least four independent runs overall and at least two finished runs for every label being evaluated. Repeat each scenario under comparable hardware conditions.
 
 ## Experiment scenarios
 
@@ -381,7 +381,7 @@ Treat the thresholds as **starting values**, not universal electrical limits. Tu
    ```
 
 4. Restart the gateway so it loads the new `data/baseline.json`.
-5. Record labelled runs for the scenarios you intend to evaluate. Repeat runs under comparable conditions; avoid collecting all examples of a label from just one continuous run.
+5. Record labelled hardware runs for the scenarios you intend to evaluate. For meaningful grouped evaluation, record at least two independent finished runs per scenario label; avoid treating many windows from one continuous run as independent examples. Keep the baseline/calibration runs representative of the exact sensor mode selected in `config.toml`.
 6. Train the models:
 
    ```bash
