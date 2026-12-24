@@ -46,20 +46,34 @@ class Engine:
             row.update(ts=now, seq_flag=None, same=False)
 
             prev = self.last.get(node)
+            sequence_accepted = prev is None
             if prev:
                 step = row["seq"] - prev["seq"]
                 rebooted = row["seq"] <= 2 and row["uptime_ms"] < prev["uptime_ms"]
-                if not rebooted:
-                    if step <= 0:
-                        row["seq_flag"] = "repeat"
-                    elif step > 1:
+                if rebooted:
+                    # A real reboot starts a new sequence epoch; accept its first packet.
+                    sequence_accepted = True
+                elif step <= 0:
+                    # Keep the last accepted sequence as the reference. Repeated or
+                    # replayed packets must not roll it backwards and cause a false gap
+                    # when live telemetry resumes.
+                    row["seq_flag"] = "repeat"
+                else:
+                    sequence_accepted = True
+                    if step > 1:
                         row["seq_flag"] = "gap"
+
                 row["same"] = all(row[k] == prev[k] for k in ("bus_v", "current_a", "power_w"))
-                if node == "B" and row["relay_on"] is not None and row["relay_on"] != prev["relay_on"]:
+                if (sequence_accepted and node == "B" and row["relay_on"] is not None
+                        and row["relay_on"] != prev["relay_on"]):
                     self.relay_changed = now
 
             self.rows[node].append(row)
-            self.last[node], self.seen[node] = row, now
+            if sequence_accepted:
+                self.last[node] = row
+            # A replay is still a received packet, so it refreshes liveness; the
+            # repeated-sequence flag is what distinguishes it from fresh telemetry.
+            self.seen[node] = now
             exp = self.experiment
             injected = msg.get("injected", False)
             self.store.add_telemetry(dict(row, node_id=node, injected=injected,
