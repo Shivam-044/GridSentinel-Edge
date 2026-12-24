@@ -76,7 +76,8 @@ The gateway analyses measurements in rolling windows. The default configuration 
 - **Electrical range checks:** Bus voltage and current are checked against configured operating limits.
 - **Step/change checks:** Sudden changes between consecutive samples are flagged.
 - **Baseline deviation:** Current and voltage are compared with statistics learned from a normal run.
-- **Feeder/branch residual:** With both meters available, feeder current is compared with branch current plus the learned base-load current.
+- **Feeder/branch residual (dual-meter mode):** With both meters available, feeder current is compared with branch current plus the learned base-load current.
+- **Relay-aware load residual (single-meter mode):** With only the feeder meter, current is compared with the learned base load plus the expected Lamp 2 load from Node B's relay state.
 - **Voltage disagreement:** The INA226 bus-voltage reading is compared with Node A's separate voltage-sensor reading.
 - **Telemetry integrity:** Sequence gaps, repeated sequence numbers, frozen readings, late messages, and node timeouts are monitored.
 
@@ -103,7 +104,7 @@ The model layer is optional. The gateway can run with rule checks before any mod
 - **Random Forest:** Trained on labelled experiment windows to estimate the scenario label.
 - **Decision integration:** In the current gateway implementation, a Random Forest label is used as an override only when the rule-based decision is `normal` and the model probability meets `model_min_proba` in `config.toml`. The Isolation Forest score is exposed as model output; it does not independently replace the rule classifier.
 
-Do not publish accuracy claims without running `detection.evaluate` on representative runs that were not used for training. Evaluation uses a stratified group split by experiment ID, so windows from one experiment cannot appear in both folds. It requires at least four independent runs overall and at least two finished runs for every label being evaluated. Repeat each scenario under comparable hardware conditions.
+Do not publish accuracy claims without running `detection.evaluate` on representative runs that were not used for training. Evaluation uses a stratified group split by experiment ID, so windows from one experiment cannot appear in both folds. It requires at least four independent runs overall and at least two finished runs for every label being evaluated. Repeat each scenario under comparable hardware conditions. Dataset generation uses the same single-/dual-meter setting and baseline inputs as live detection, so recalibrate after changing the installed sensor configuration.
 
 ## Experiment scenarios
 
