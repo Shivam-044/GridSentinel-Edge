@@ -83,13 +83,27 @@ class Store:
         return cur.lastrowid
 
     def next_command(self, node_id):
-        """Oldest pending command for a node. It is marked as sent so it only runs once."""
-        rows = self.query("select id, command, text from commands where node_id=? and state='pending'"
-                          " order by id limit 1", (node_id,))
-        if not rows:
-            return None
-        self.run("update commands set state='sent' where id=?", (rows[0]["id"],))
-        return rows[0]
+        """Atomically claim the oldest pending command so concurrent polls cannot duplicate it."""
+        with self.lock:
+            # Acquire the SQLite write reservation before selecting. The select/update
+            # pair must be one transaction: otherwise two pollers can read the same row.
+            self.conn.execute("begin immediate")
+            try:
+                row = self.conn.execute(
+                    "select id, command, text from commands "
+                    "where node_id=? and state='pending' order by id limit 1",
+                    (node_id,),
+                ).fetchone()
+                if row is not None:
+                    self.conn.execute(
+                        "update commands set state='sent' where id=? and state='pending'",
+                        (row["id"],),
+                    )
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return dict(row) if row is not None else None
 
     def ack_command(self, cmd_id, now=None):
         self.run("update commands set state='done', acked_ts=? where id=?", (now or time.time(), cmd_id))
