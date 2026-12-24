@@ -113,13 +113,13 @@ Experiments are started from the dashboard's **Experiments** tab. Each run is st
 | Scenario | How it is produced | What it tests |
 |---|---|---|
 | `normal` | Keep the physical setup stable; switch Lamp 2 off and on during the run. | Reference behaviour and baseline calibration. |
-| `physical_fault` | Change Lamp 2 physically while the run is active. | Whether independent measurements move consistently with a real load change. |
+| `physical_fault` | Establish the intended physical load fault before starting the run, then keep that condition unchanged for the full recording. | Whether the detector identifies a persistent physical-process deviation. |
 | `fdi` | The gateway experiment injector changes a selected telemetry field using a scale factor and/or offset. | False-data injection detection. |
 | `drift` | The gateway injector gradually changes a selected telemetry field over time. | Slow sensor/data drift detection. |
 | `replay` | The injector replays previously observed telemetry messages. | Repeated or stale data detection. |
 | `interruption` | The injector drops telemetry from the selected node. | Communication-loss detection. |
 
-**Important distinction:** `fdi`, `drift`, `replay`, and `interruption` are software-injected experiments performed inside the gateway's telemetry path. They do not compromise the Wi-Fi network or physically attack an ESP32. `physical_fault` is a physical load change on the testbed. Keep these experiment types distinct when describing results.
+**Important distinction:** `fdi`, `drift`, `replay`, and `interruption` are software-injected experiments performed inside the gateway's telemetry path. They do not compromise the Wi-Fi network or physically attack an ESP32. `physical_fault` is a physical load condition on the testbed. The dataset builder assigns the experiment's scenario label to every feature window in that run, so establish the fault before recording starts and keep it present for the entire run. Do not introduce or remove the fault halfway through a labelled run; that would give normal and faulty windows the same label.
 
 ## Technology stack
 
