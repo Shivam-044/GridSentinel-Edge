@@ -41,7 +41,8 @@ def build(db_path, cfg, baseline=None):
     window_s = cfg["gateway"]["window_s"]
 
     X, y, groups = [], [], []
-    with sqlite3.connect(str(db_path)) as con:
+    con = sqlite3.connect(str(db_path))
+    try:
         exps = pd.read_sql_query(
             "select * from experiments where ended is not null order by id", con
         )
@@ -71,5 +72,7 @@ def build(db_path, cfg, baseline=None):
                 y.append(label)
                 groups.append(int(e.id))
                 t += STEP_S
+    finally:
+        con.close()
 
     return np.asarray(X, dtype=float), np.asarray(y), np.asarray(groups, dtype=int)
