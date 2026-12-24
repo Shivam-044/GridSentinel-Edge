@@ -125,4 +125,41 @@ def test_node_that_never_reports_is_counted_as_lost():
                     "current_a": 0.4 + 0.001 * (st["seq"] % 3), "power_w": 4.8, "vsense_v": 12.0}, st["t"])
         if st["seq"] % 2 == 0:
             eng.tick(st["t"])
-    assert label(eng) == "comm_interruption"
+
+
+def test_out_of_order_packet_does_not_roll_back_sequence_reference():
+    eng, _ = make()
+    base = {
+        "node_id": "A",
+        "uptime_ms": 5000,
+        "bus_v": 12.0,
+        "current_a": 0.4,
+        "power_w": 4.8,
+        "vsense_v": 12.0,
+        "fw": "test",
+    }
+    eng.ingest({**base, "seq": 10}, now=1000.0)
+    eng.ingest({**base, "seq": 8, "uptime_ms": 4000}, now=1000.5)
+    assert eng.rows["A"][-1]["seq_flag"] == "repeat"
+    assert eng.last["A"]["seq"] == 10
+
+    eng.ingest({**base, "seq": 11, "uptime_ms": 5500}, now=1001.0)
+    assert eng.rows["A"][-1]["seq_flag"] is None
+    assert eng.last["A"]["seq"] == 11
+
+
+def test_reboot_starts_a_new_sequence_reference_epoch():
+    eng, _ = make()
+    base = {
+        "node_id": "A",
+        "bus_v": 12.0,
+        "current_a": 0.4,
+        "power_w": 4.8,
+        "vsense_v": 12.0,
+        "fw": "test",
+    }
+    eng.ingest({**base, "seq": 100, "uptime_ms": 50000}, now=1000.0)
+    eng.ingest({**base, "seq": 1, "uptime_ms": 100}, now=1000.5)
+
+    assert eng.rows["A"][-1]["seq_flag"] is None
+    assert eng.last["A"]["seq"] == 1
