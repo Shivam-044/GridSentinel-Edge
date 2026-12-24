@@ -23,7 +23,7 @@
 
 ## Overview
 
-GridSentinel Edge is an academic cyber-physical security project built around a low-voltage **12 V DC electrical testbed**. Two ESP32 nodes collect measurements from the feeder and a relay-controlled branch. They transmit timestamped telemetry over Wi-Fi to a Python gateway, where the data is stored, analysed, and presented in a Streamlit dashboard.
+GridSentinel Edge is an academic cyber-physical security project built around a low-voltage **12 V DC electrical testbed**. Two ESP32 nodes report feeder measurements and relay/communication state to a Python gateway over Wi-Fi. The repository defaults to **single-meter mode**: Node A has the feeder INA226 and Node B reports relay state. A second INA226 on Node B can be enabled for dual-meter cross-checking. The gateway stores telemetry and presents it in a Streamlit dashboard.
 
 The detection pipeline combines **measurement consistency checks, statistical rules, communication-health checks, and optional machine-learning models**. Its purpose is to explore how physical measurements and telemetry behaviour can help distinguish normal operation from electrical disturbances, sensor issues, replayed or stale messages, communication loss, and manipulated data.
 
@@ -33,9 +33,9 @@ The detection pipeline combines **measurement consistency checks, statistical ru
 
 | Capability | Description |
 |---|---|
-| Two-node monitoring | Node A measures feeder conditions; Node B measures the switched branch and controls the relay. |
-| Live telemetry | ESP32 nodes send voltage, current, power, sequence, uptime, and communication information to the gateway. |
-| Physical consistency checks | Compares feeder and branch measurements, voltage readings, relay state, and learned normal baselines. |
+| Two-node monitoring | Node A measures feeder conditions; Node B reports relay state and controls the branch relay. A branch INA226 is optional. |
+| Live telemetry | Nodes send sequence, uptime, link, relay, and the electrical measurements available on their installed sensors. |
+| Physical consistency checks | Uses relay-aware expected load and voltage-sensor comparison in single-meter mode; adds feeder/branch current residuals when the second INA226 is enabled. |
 | Communication checks | Looks for missing, repeated, delayed, stale, or interrupted telemetry. |
 | Hybrid detection | Applies deterministic rules and can additionally score windows with Isolation Forest and Random Forest models. |
 | Scenario testing | Supports normal operation, physical load changes, false-data injection, sensor drift, replay, and communication interruption experiments. |
@@ -50,7 +50,7 @@ The detection pipeline combines **measurement consistency checks, statistical ru
 
 1. **Physical testbed:** A 12 V supply powers two lamps. Lamp 2 is controlled through a relay.
 2. **ESP32 Node A — feeder:** Reads the INA226 feeder measurement and a separate voltage-sensor measurement.
-3. **ESP32 Node B — branch and response:** Reads the branch INA226, reports relay state, and can operate the relay, buzzer, and OLED.
+3. **ESP32 Node B — relay and response:** Reports relay state and can operate the relay, buzzer, and OLED. It reads and reports a branch INA226 only when the optional sensor is installed and enabled.
 4. **Gateway:** A FastAPI service receives JSON telemetry, tracks short time windows, stores records in SQLite, and runs the detection engine.
 5. **Detection engine:** Rule checks analyse electrical ranges, changes, cross-meter residuals, voltage disagreement, sequence numbers, and message timing. Trained models can provide additional anomaly scores or a high-confidence label.
 6. **Dashboard and response:** Streamlit displays status and experiments. The gateway can queue supported commands for Node B.
@@ -60,7 +60,7 @@ The detection pipeline combines **measurement consistency checks, statistical ru
 | Component | Responsibility | Implementation |
 |---|---|---|
 | Node A | Feeder voltage/current/power telemetry | ESP32, INA226, voltage sensor |
-| Node B | Branch telemetry and physical response | ESP32, INA226, relay, buzzer, OLED |
+| Node B | Relay state and physical response; optional branch telemetry | ESP32, relay, buzzer, OLED; optional INA226 |
 | Gateway API | Receives telemetry and exposes status/command/experiment endpoints | FastAPI, Pydantic, Uvicorn |
 | Detection engine | Builds time-window features and classifies rule flags | Python, NumPy |
 | ML models | Unsupervised anomaly scoring and supervised classification | scikit-learn, joblib |
@@ -186,7 +186,7 @@ GridSentinel-Edge/
 
 - Python **3.11 or newer**.
 - Git and a GitHub account if you plan to clone or contribute.
-- For the physical testbed: two ESP32 development boards, INA226 current/voltage monitors, a voltage-sensor module, a relay module, buzzer, OLED, a 12 V DC supply, lamps, and suitable wiring/protection.
+- For the physical testbed: two ESP32 development boards, one feeder INA226, a voltage-sensor module, a relay module, buzzer, OLED, a 12 V DC supply, lamps, and suitable wiring/protection. A second INA226 is optional for dual-meter comparison.
 - The laptop and ESP32 boards must be able to communicate over the same local network.
 
 ### 2. Clone the repository
@@ -196,7 +196,7 @@ git clone https://github.com/Shivam-044/GridSentinel-Edge.git
 cd GridSentinel-Edge
 ```
 
-Replace `<your-username>` with the GitHub account or organisation that hosts the repository.
+
 
 ### 3. Create a virtual environment
 
@@ -349,7 +349,7 @@ Allow the Python gateway through the local firewall when prompted. Do not expose
 | Voltage sensor output | GPIO 34 | — |
 | Relay input | — | GPIO 26 |
 | Buzzer signal | — | GPIO 27 |
-| INA226 I2C address | `0x40` | `0x40` |
+| INA226 I2C address | `0x40` | `0x40` only when the optional branch INA226 is installed |
 | OLED I2C address | — | `0x3C` |
 
 See [`docs/WIRING.md`](docs/WIRING.md) for the wiring reference, power path, hubs, and pre-power checks. Use the diagnostic sketches in `firmware/tools/` to inspect the I2C bus and INA226 before debugging the full application.
@@ -363,7 +363,7 @@ Most gateway and detection settings are in [`config.toml`](config.toml). Importa
 | `[gateway].sample_period_s` | Expected telemetry sampling period; keep it aligned with `SAMPLE_PERIOD_MS` in both firmware configs. |
 | `[gateway].window_s` | Time window used to calculate detection features. |
 | `[gateway].node_timeout_s` | Time without telemetry before a node is treated as disconnected. |
-| `[sensing].branch_meter` | Set to `false` for the one-INA226 fallback mode. |
+| `[sensing].branch_meter` | Keep `false` for the repository's default single-meter mode. Set `true` only when the optional Node B INA226 is installed and `HAS_INA` is also `true` in `firmware/node_b/config.h`. |
 | `[rules]` | Voltage/current bounds, step limits, residual tolerances, stale-message threshold, and baseline z-score limit. |
 | `[decision].model_min_proba` | Minimum Random Forest probability required for a model label to override a normal rule decision. |
 | `[response]` | Buzzer response and optional relay-off behaviour. |
@@ -404,16 +404,27 @@ Treat the thresholds as **starting values**, not universal electrical limits. Tu
 
 Calibration, training, evaluation, and CSV export require recorded hardware runs for meaningful physical-testbed results. The generated database, baseline, models, reports, and exports are runtime data and should generally remain outside source control.
 
-## One-meter fallback mode
+## Sensor configurations
 
-If only the feeder INA226 on Node A is available, the project can run in a reduced configuration:
+### Single-meter mode (repository default)
 
-1. In `config.toml`, set `branch_meter = false` under `[sensing]`.
-2. In `firmware/node_b/config.h`, set `HAS_INA = false` and upload Node B again.
-3. Keep Node B reporting relay state so the gateway can estimate the expected load from the learned Lamp 1 and Lamp 2 currents.
-4. Record a normal run with Lamp 2 both off and on, then run `python -m detection.calibrate` and restart the gateway.
+The checked-in configuration uses one feeder INA226 on Node A. Node B reports relay state and operates the relay, buzzer, and OLED; its INA226 input is disabled by default.
 
-This mode can still check the feeder measurement against the relay's expected load, compare the INA226 voltage with the separate voltage sensor, and monitor timing/sequence behaviour. However, without an independent branch current measurement, the system loses an important cross-meter comparison and **cannot reliably distinguish a physical current change from manipulated current data using that comparison**.
+- Keep `branch_meter = false` under `[sensing]` in `config.toml`.
+- Keep `HAS_INA = false` in `firmware/node_b/config.h`.
+- Record a normal run with Lamp 2 off and then on, run `python -m detection.calibrate`, and restart the gateway. Calibration learns the base load and, when there are enough on-state samples, the added Lamp 2 current.
+
+The single-meter detector estimates expected feeder current from the relay state and learned lamp currents. It can also compare the INA226 voltage with Node A's separate voltage sensor and monitor timing/sequence behaviour. Without an independent branch-current measurement, it **cannot use a cross-meter residual to distinguish a physical current change from manipulated current data**.
+
+### Dual-meter mode (optional)
+
+When a second INA226 is physically installed on Node B:
+
+1. Set `branch_meter = true` under `[sensing]` in `config.toml`.
+2. Set `HAS_INA = true` in `firmware/node_b/config.h` and upload Node B again.
+3. Record a fresh normal run and recalibrate before training or evaluating models.
+
+The dual-meter detector adds a feeder-versus-branch current residual. The gateway configuration and Node B firmware setting must agree; do not enable dual-meter mode when the sensor is absent.
 
 ## Gateway API
 
@@ -470,7 +481,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests cover API token enforcement, decision-state behaviour, rule checks, scenario injection, gateway-engine processing, and the single-meter feature path. They are software tests; they do not validate the ESP32 wiring, sensor calibration, radio reliability, or electrical safety of a physical build.
+The tests cover API token enforcement, decision-state behaviour, rule checks, scenario injection, gateway-engine processing, single-/dual-meter dataset parity, grouped evaluation, and model artifact handling. They are software tests; they do not validate ESP32 compilation, wiring, sensor calibration, radio reliability, or electrical safety of a physical build.
 
 ## Troubleshooting
 
@@ -491,7 +502,7 @@ The tests cover API token enforcement, decision-state behaviour, rule checks, sc
 - Detection quality depends on sensor wiring, calibration, sample timing, baseline quality, and the range of recorded experiments.
 - Software-injected scenarios test the detection pipeline; they are not equivalent to attacks performed over a real network or on a deployed controller.
 - The one-meter configuration has less independent measurement evidence than the two-meter configuration.
-- The current API is intended for a trusted local test network. The application code does not implement user authentication or transport encryption; do not expose it directly to the public internet.
+- The API uses a pre-shared token on protected endpoints, but the current HTTP transport does not encrypt it in transit. There is no user/role management, token rotation, or TLS termination in the application; keep it on a trusted local network and do not expose it directly to the public internet.
 - Keep the DC testbed isolated from mains/utility equipment. Use appropriate power supplies, fusing, wiring, and supervision when assembling the physical setup.
 
 ## Contributing
